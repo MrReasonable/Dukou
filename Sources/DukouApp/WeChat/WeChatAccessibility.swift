@@ -1809,8 +1809,9 @@ final class WeChatAccessibility {
                     converted += done ? 1 : 0
                     failedInARow = done ? 0 : failedInARow + 1
                     // WeChat offline, or a build without the menu item: the
-                    // rest would each cost the full wait for nothing.
-                    guard failedInARow < 3 else { outcome = "gave-up"; return }
+                    // rest would each cost the full wait for nothing. Not at
+                    // the first few: laughter or silence gives no text either.
+                    guard failedInARow < 8 else { outcome = "gave-up"; return }
                     guard let focused = focusedNode(), CFEqual(focused.element, current.element) else { outcome = "lost-row"; return }
                     current = focused
                     walk = WeChatFocusWalk(from: focusReading(current))
