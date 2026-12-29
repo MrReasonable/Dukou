@@ -2539,8 +2539,9 @@ final class WeChatAccessibility {
     /// later run would need to carry this one on.
     func capture(range: WeChatForwardRange, ready: URL, shelfExtension: URL, identifySelf: Bool = false, voiceText: Bool = false,
                  resuming earlier: WeChatForwardInterruption? = nil,
+                 enough: ((URL) throws -> Bool)? = nil,
                  onBatch: (WeChatForwardInterruption) -> Void = { _ in }) throws -> WeChatCapture {
-        guard range.unit == .messages || range.unit == .all else { throw WeChatAutomationError.timeRangeUnavailable }
+        guard range.unit == .messages || range.unit.isOpenEnded else { throw WeChatAutomationError.timeRangeUnavailable }
         guard range.isValid else { throw WeChatAutomationError.selection }
         guard Self.mayClick else { throw WeChatAutomationError.clicksNotAllowed }
         if let earlier {
@@ -2615,6 +2616,9 @@ final class WeChatAccessibility {
                                                   batches: directories.map(\.lastPathComponent), counts: batchMessageCounts,
                                                   allMessages: range.unit == .all ? true : nil))
             }
+            // Asked of each batch as it arrives, before the chat's start is
+            // looked at: both can be true of the last one.
+            if try enough?(directory) == true { break }
             if selected.count < limit { reachedStart = true; break }
         }
         phase = "complete"; outcome = "exported"

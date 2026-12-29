@@ -32,6 +32,11 @@ public struct WeChatVoice: Codable, Equatable, Sendable {
         return Self(seconds: seconds, text: source.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    /// Whether an exported message is a voice message.
+    public static func isVoice(_ text: String) -> Bool {
+        line.firstMatch(in: text, options: .anchored, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
     /// The transcript with each text after its voice message, or nil when the
     /// two do not describe the same voice messages. Order and lengths all have
     /// to agree: words under the wrong message would be worse than none.

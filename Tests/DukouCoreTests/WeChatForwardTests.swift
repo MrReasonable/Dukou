@@ -694,6 +694,31 @@ extension WeChatForwardTests {
         XCTAssertEqual(WeChatForwardRange(unit: .all, value: 250).limit, .max)
     }
 
+    func testNewSinceTheLastExportNeedsAFolderButNoCount() throws {
+        let range = WeChatForwardRange(unit: .sinceLast, value: 0)
+        XCTAssertTrue(range.isAvailableForAutomation)
+        XCTAssertEqual(range.limit, .max)
+        XCTAssertNil(range.estimatedTimeTitle)
+        XCTAssertNil(range.start(at: Date()))
+        XCTAssertTrue(WeChatForwardPreset(chat: "Ann", range: range).requiresFolder)
+        XCTAssertFalse(WeChatForwardPreset(chat: "Ann", range: range).recommendsMergingArchives)
+        XCTAssertEqual(try JSONDecoder().decode(WeChatForwardRange.self, from: JSONEncoder().encode(range)), range)
+        // It starts over: what is new is only known from the note.
+        let stopped = WeChatForwardInterruption(chat: "Ann", exported: 100, newest: [], batches: ["a"], counts: [100], allMessages: true)
+        XCTAssertFalse(stopped.canResume(range))
+        XCTAssertTrue(stopped.canResume(.init(unit: .all)))
+    }
+
+    /// Read as a plain count, a saved "everything" would export three messages.
+    func testOpenEndedRangesSavedBeforeTheyWereUnitsStillLoad() throws {
+        func load(_ json: String) throws -> WeChatForwardRange { try JSONDecoder().decode(WeChatForwardRange.self, from: Data(json.utf8)) }
+        XCTAssertEqual(try load(#"{"unit":"messages","value":300}"#), .init(value: 300))
+        XCTAssertEqual(try load(#"{"unit":"messages","value":3,"extent":"recent"}"#), .init(value: 3))
+        XCTAssertEqual(try load(#"{"unit":"messages","value":3,"extent":"everything"}"#), .init(unit: .all, value: 3))
+        XCTAssertEqual(try load(#"{"unit":"messages","value":3,"extent":"sinceLast"}"#), .init(unit: .sinceLast, value: 3))
+        XCTAssertEqual(try load(#"{"unit":"messages","value":3,"everything":true}"#), .init(unit: .all, value: 3))
+    }
+
     /// Unread, every message of an English export went undated into one block.
     func testTranscriptOfAnEnglishWeChatIsRead() throws {
         let zone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))

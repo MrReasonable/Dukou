@@ -30,7 +30,7 @@ public struct WeChatForwardInterruption: Codable, Hashable, Sendable {
     public var at: Date
 
     public func canResume(_ range: WeChatForwardRange) -> Bool {
-        guard range.isAvailableForAutomation, exported > 0 else { return false }
+        guard range.isAvailableForAutomation, range.unit != .sinceLast, exported > 0 else { return false }
         if range.unit == .all {
             // Every non-final batch in this mode holds 100 selections. A
             // missing earlier ZIP would silently turn this into a partial export.
