@@ -15,8 +15,9 @@ public enum WeChatRowReach: Equatable, Sendable {
     /// Too little of the row shows at the bottom: bring it up.
     case below
 
-    public static func of(row: CGRect, in list: CGRect) -> WeChatRowReach {
-        if row.minY < list.minY + 4 { return .above }
+    /// `isFirst`: nothing is above it, so it cannot come further down.
+    public static func of(row: CGRect, in list: CGRect, isFirst: Bool = false) -> WeChatRowReach {
+        if row.minY < list.minY + (isFirst ? 0 : 4) { return .above }
         return row.minY + min(70, row.height) <= list.maxY - 4 ? .reachable : .below
     }
 }

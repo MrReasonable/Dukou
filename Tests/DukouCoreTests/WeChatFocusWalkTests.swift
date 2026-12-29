@@ -79,4 +79,16 @@ final class WeChatFocusWalkTests: XCTestCase {
         XCTAssertFalse(walk.isAtTopOfPage)
         XCTAssertTrue(walk.accept(at(49, of: 60, "图片", below: ["图片", "图片", "A"])))
     }
+
+    /// A chat whose last 24 messages were asked for as a hundred ended the run.
+    func testADeadKeyIsTheStartOfTheChatOnlyAtAnUnchangedTop() {
+        let top = WeChatFocusWalk(from: at(0, of: 13, "B", below: ["A"]))
+        XCTAssertTrue(top.isAtStart(seeing: at(0, of: 13, "B", below: ["A"])))
+        XCTAssertFalse(top.isAtStart(seeing: nil))
+        XCTAssertFalse(top.isAtStart(seeing: at(nil, of: 13, "B", below: ["A"])), "in no list: being rebuilt")
+        XCTAssertFalse(top.isAtStart(seeing: at(47, of: 60, "B", below: ["A"])), "a page came after all")
+        XCTAssertFalse(top.isAtStart(seeing: at(0, of: 13, "stray", below: ["A"])))
+        let middle = WeChatFocusWalk(from: at(5, of: 13, "B", below: ["A"]))
+        XCTAssertFalse(middle.isAtStart(seeing: at(5, of: 13, "B", below: ["A"])), "stuck, with more above")
+    }
 }

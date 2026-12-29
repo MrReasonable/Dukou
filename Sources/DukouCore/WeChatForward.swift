@@ -35,6 +35,10 @@ public struct WeChatForwardRange: Codable, Hashable, Sendable {
 
     public var isValid: Bool { unit == .all || (value > 0 && value <= unit.maximum) }
 
+    /// The most messages a run may export. One for the whole chat ends where
+    /// the chat does, not at a number.
+    public var limit: Int { unit == .all ? .max : value }
+
     /// What the amount field may hold, filtered as it is typed.
     ///
     /// A `TextField(value:format:)` is free text until it loses focus, so

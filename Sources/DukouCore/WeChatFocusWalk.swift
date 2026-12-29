@@ -41,6 +41,17 @@ public struct WeChatFocusWalk: Sendable {
     /// for `rebind`.
     public var isAtTopOfPage: Bool { current.index == 0 }
 
+    /// Whether a key that brought nothing means the conversation starts here,
+    /// rather than that the walk was lost. Only the topmost row counts, in a
+    /// list that has not changed since: WeChat fetches the page above on its
+    /// own once the focus is there, so a list still the same after the wait
+    /// has no such page. Anywhere else a dead key is a failure, and a batch
+    /// cut short there would be a gap.
+    public func isAtStart(seeing now: WeChatFocusReading?) -> Bool {
+        guard isAtTopOfPage, let now else { return false }
+        return now == current
+    }
+
     /// The same row, found again further down a rebuilt list. For use with no
     /// key outstanding: the focus has nowhere else to have gone.
     public mutating func rebind(_ next: WeChatFocusReading) -> Bool {

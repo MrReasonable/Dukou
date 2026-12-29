@@ -22,6 +22,13 @@ final class WeChatRowReachTests: XCTestCase {
         XCTAssertEqual(reach(867, 57), .below)
     }
 
+    /// With nothing above it, it stays flush however often the list is moved.
+    func testTheFirstMessageOfAChatIsReachableFlushAtTheTop() {
+        func first(_ y: CGFloat) -> WeChatRowReach { .of(row: CGRect(x: 867, y: y, width: 631, height: 57), in: list, isFirst: true) }
+        XCTAssertEqual(first(86), .reachable)
+        XCTAssertEqual(first(85), .above)
+    }
+
     /// Whatever is off the edge is never sent further off it.
     func testDirectionAlwaysLeadsTowardsReach() {
         for height in stride(from: CGFloat(41), through: 2000, by: 37) {
