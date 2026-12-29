@@ -688,4 +688,18 @@ extension WeChatForwardTests {
             XCTAssertFalse(WeChatForwardRange(value: Int(digits) ?? 0).isValid)
         }
     }
+
+    func testAllMessagesHasNoLimit() {
+        XCTAssertEqual(WeChatForwardRange(value: 250).limit, 250)
+        XCTAssertEqual(WeChatForwardRange(unit: .all, value: 250).limit, .max)
+    }
+
+    /// Unread, every message of an English export went undated into one block.
+    func testTranscriptOfAnEnglishWeChatIsRead() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let english = try WeChatTranscriptRecord.parse("·Ann\n2026-9-8 09:10\nhi\n\n·Me\n2026-12-26 21:05\n2026-1-1 10:00\n", timeZone: zone)
+        let chinese = try WeChatTranscriptRecord.parse("·Ann\n2026年9月8日 09:10\nhi\n\n·Me\n2026年12月26日 21:05\n2026-1-1 10:00\n", timeZone: zone)
+        XCTAssertEqual(english, chinese)
+        XCTAssertEqual(english.map(\.text), ["hi", "2026-1-1 10:00"])
+    }
 }

@@ -388,3 +388,9 @@
 "微信的《功能使用须知》没有被接受，所以没有导出任何内容。需要导出时请重新执行，并在微信里选择“确定”。" = "WeChat's Feature Usage Guidelines were not accepted, so nothing was exported. To export, run it again and choose OK in WeChat.";
 "macOS 只允许 Dukou 控制个别应用，这样它能读到微信，但它的鼠标点击会被系统丢弃，所以没有开始。完整权限在「系统设置 › 隐私与安全性 › System & App Protection Override」，是否开启请自行决定。" = "macOS lets Dukou control chosen apps only. It can read WeChat that way, but its mouse clicks are dropped, so nothing was started. Full access is in System Settings › Privacy & Security › System & App Protection Override; whether to turn it on is your decision.";
 "微信在这台 Mac 上的这段聊天从这里开始，没有更早的消息。" = "This is where the chat begins on this Mac; there are no earlier messages.";
+"长聊天可能需要半小时以上，期间请勿使用这台 Mac。" = "A long chat can take half an hour or more. Leave this Mac alone meanwhile.";
+"语音转文字" = "Voice to text";
+"转换由微信完成，录音会发送到微信的服务器。每条约需 2 秒，已转换过的会跳过。" = "WeChat does the converting and sends the recordings to its servers. About 2 seconds each; messages already converted are skipped.";
+"正在把语音转成文字 · 已转 %d 条" = "Turning voice messages into text · %d done";
+"正在查找语音消息 · 已看过 %d 条" = "Looking for voice messages · %d messages checked";
+"语音 %d 条，其中 %d 条有文字" = "%d voice messages, %d with text";

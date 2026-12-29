@@ -45,7 +45,7 @@ struct WeChatPane: View {
                             .accessibilityIdentifier("wechat.range")
                         }
                         if forward.draft.range.unit == .all {
-                            Text(L10n.text("从最新消息往前分批保存到文件夹，仅包括这台 Mac 上微信能加载并转发的记录。"))
+                            Text(L10n.text("从最新消息往前分批保存到文件夹，仅包括这台 Mac 上微信能加载并转发的记录。") + "\n" + L10n.text("长聊天可能需要半小时以上，期间请勿使用这台 Mac。"))
                                 .font(Typo.paneCaption).foregroundStyle(Theme.inkSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {
@@ -114,18 +114,25 @@ struct WeChatPane: View {
                                 .accessibilityIdentifier("wechat.images")
                             Toggle(L10n.text("视频"), isOn: $forward.draft.saveVideos)
                                 .accessibilityIdentifier("wechat.videos")
+                            Toggle(L10n.text("语音转文字"), isOn: $forward.draft.voiceText)
+                                .accessibilityIdentifier("wechat.voiceText")
                             Toggle(L10n.text("HTML 预览"), isOn: $forward.draft.htmlPreview)
                                 .help(L10n.text("解压后打开 index.html，按时间线查看聊天记录。"))
                                 .accessibilityIdentifier("wechat.htmlPreview")
                             // WeChat exports a hundred messages at a time, so up
                             // to that there is one ZIP and nothing to merge; and
                             // a Markdown note is one note whatever this says.
-                            if forward.draft.range.unit == .all || forward.draft.range.value > 100, !forward.draft.savesMarkdown {
+                            if forward.draft.range.limit > 100, !forward.draft.savesMarkdown {
                                 Toggle(L10n.text("合并为一个 ZIP"), isOn: $forward.draft.mergeArchives)
                                     .accessibilityIdentifier("wechat.mergeArchives")
                             }
                         }
                         .toggleStyle(SettingsChipToggleStyle())
+                        if forward.draft.voiceText {
+                            Text(L10n.text("转换由微信完成，录音会发送到微信的服务器。每条约需 2 秒，已转换过的会跳过。"))
+                                .font(Typo.paneCaption).foregroundStyle(Theme.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         if forward.draft.recommendsMergingArchives {
                             Label(L10n.text("消息较多，建议合并以减少附件数量。"), systemImage: "lightbulb")
                                 .font(Typo.paneCaption).foregroundStyle(Theme.warning)

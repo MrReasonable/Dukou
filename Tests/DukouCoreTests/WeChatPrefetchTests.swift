@@ -117,4 +117,12 @@ final class WeChatPrefetchTests: XCTestCase {
         let after = [WeChatViewportRow(text: "同意", y: 0, height: 180)]
         XCTAssertEqual(WeChatPrefetch.advance(from: before, to: after), 1)
     }
+
+    /// 120 pages reach about five thousand rows; a real chat had 16,852.
+    func testAllMessagesIsNotHeldToTheLoadingLimitsOfACount() {
+        XCTAssertEqual(WeChatPrefetch.maximumPages(messages: 1_000_000), 120)
+        XCTAssertEqual(WeChatPrefetch.budget(messages: 1_000_000), 180)
+        XCTAssertGreaterThan(WeChatPrefetch.maximumPages(messages: .max), 1000)
+        XCTAssertGreaterThan(WeChatPrefetch.budget(messages: .max), 180)
+    }
 }

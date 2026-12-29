@@ -315,7 +315,7 @@ final class WeChatQuickForward: ObservableObject {
                             DispatchQueue.main.sync { MainActor.assumeIsolated { hud.stepAside(from: point) } }
                         })
                         return try engine.capture(range: preset.range, ready: inbox.ready, shelfExtension: extensionURL,
-                                                  identifySelf: preset.htmlPreview, resuming: earlier) { [weak self] record in
+                                                  identifySelf: preset.htmlPreview, voiceText: preset.voiceText, resuming: earlier) { [weak self] record in
                             // Waited for, like `makeRoom`: the run's outcome
                             // must not reach the main thread ahead of it.
                             DispatchQueue.main.sync { MainActor.assumeIsolated { self?.exportedSoFar = record } }
@@ -340,6 +340,7 @@ final class WeChatQuickForward: ObservableObject {
             let merging = (preset.mergeArchives || preset.savesMarkdown) && originals.count > 1
             let removingMedia = !preset.saveImages || !preset.saveVideos
             let repackaging = merging || preset.htmlPreview || preset.savesMarkdown || removingMedia
+                || originals.contains { WeChatVoice.hasText(in: $0.directory) }
             let nameTemplate = preferences.archiveNameTemplate
             status = preset.savesMarkdown ? L10n.text("正在生成 Markdown…") : preset.htmlPreview ? L10n.text("正在生成 HTML 预览…")
                 : merging ? L10n.text("正在合并聊天记录…") : removingMedia ? L10n.text("正在整理聊天记录…") : L10n.text("正在整理文件名…")
@@ -419,6 +420,9 @@ final class WeChatQuickForward: ObservableObject {
             } else {
                 status = L10n.format("已向 %@ 粘贴 %d 个 ZIP · 约 %d 条消息", preset.targetName, urls.count, capture.messageCount)
                 if !savedOutcome { error = L10n.text("粘贴已完成，但部分记录状态未能保存。") }
+            }
+            if capture.voices > 0 {
+                status = (status.map { $0 + " · " } ?? "") + L10n.format("语音 %d 条，其中 %d 条有文字", capture.voices, capture.voicesWithText)
             }
             if capture.reachedStart { status = (status.map { $0 + " · " } ?? "") + L10n.text("微信在这台 Mac 上的这段聊天从这里开始，没有更早的消息。") }
         } catch is CancellationError {

@@ -85,8 +85,13 @@ public enum WeChatPrefetch {
     /// a three-hundred-message forward failed instead of merely dragging.
     /// Coming up short here still leaves every row it did reach loaded.
     public static func budget(messages: Int) -> Double {
-        min(180, 40 + Double(max(0, messages)) * 0.3)
+        // Everything: as long as pages keep coming. The pass ends by itself at
+        // the first page that does not, which is the start of the chat.
+        messages == .max ? 1200 : min(180, 40 + Double(max(0, messages)) * 0.3)
     }
+
+    /// How many pages of history may be asked for.
+    public static func maximumPages(messages: Int) -> Int { messages == .max ? .max : 120 }
 
     private static func averageHeight(_ rows: [WeChatViewportRow]) -> Double {
         guard !rows.isEmpty else { return 0 }
