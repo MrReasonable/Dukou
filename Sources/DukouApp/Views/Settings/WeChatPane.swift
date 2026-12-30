@@ -46,7 +46,7 @@ struct WeChatPane: View {
                             .accessibilityIdentifier("wechat.range")
                         }
                         if forward.draft.range.unit == .all {
-                            Text(L10n.text("从最新消息往前分批保存到文件夹，仅包括这台 Mac 上微信能加载并转发的记录。") + "\n" + L10n.text("长聊天可能需要半小时以上，期间请勿使用这台 Mac。"))
+                            Text(L10n.text("一直导出到微信在这台 Mac 上最早的一条消息。长聊天可能需要半小时以上，期间请勿使用这台 Mac。"))
                                 .font(Typo.paneCaption).foregroundStyle(Theme.inkSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         } else if forward.draft.range.unit == .sinceLast {
