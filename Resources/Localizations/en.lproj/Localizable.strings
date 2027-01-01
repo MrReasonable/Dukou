@@ -235,7 +235,7 @@
 "粘贴路径" = "Paste paths";
 "按条数" = "By count";
 "全部可转发消息" = "All forwardable messages";
-"从最新消息往前分批保存到文件夹，仅包括这台 Mac 上微信能加载并转发的记录。" = "Save batches to a folder, newest first. Only messages WeChat can load and forward on this Mac are included.";
+"一直导出到微信在这台 Mac 上最早的一条消息。长聊天可能需要半小时以上，期间请勿使用这台 Mac。" = "Exports back to the oldest message WeChat has on this Mac. A long chat can take over half an hour; leave the Mac alone while it runs.";
 "正在确认这台 Mac 上最早的消息…" = "Checking the earliest message on this Mac…";
 "无法确认本机聊天记录的起点。请在微信中检查历史消息是否加载完成后重试。" = "Could not verify the start of local chat history. Check that WeChat has loaded older messages and try again.";
 "文件已保存，但没能复核最早的一条。请对照微信检查导出的开头。" = "Files saved, but the earliest message could not be checked again. Compare the start of the export with WeChat.";
