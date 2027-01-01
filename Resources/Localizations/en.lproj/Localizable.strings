@@ -424,3 +424,8 @@
 "%@ 已是最新，没有新消息" = "%@ is up to date, no new messages";
 "已把 %d 条新消息加入 %@" = "Added %d new messages to %@";
 "上次之后" = "New since last";
+"语音转文字" = "Voice to text";
+"转换由微信完成，录音会发送到微信的服务器。每条约需 2 秒，已转换过的会跳过。" = "WeChat does the converting and sends the recordings to its servers. About 2 seconds each; messages already converted are skipped.";
+"正在把语音转成文字 · 已转 %d 条" = "Turning voice messages into text · %d done";
+"正在查找语音消息 · 已看过 %d 条" = "Looking for voice messages · %d messages checked";
+"语音 %d 条，其中 %d 条有文字" = "%d voice messages, %d with text";

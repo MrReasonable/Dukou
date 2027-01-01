@@ -325,14 +325,24 @@ final class WeChatQuickForward: ObservableObject {
                     guard let note = WeChatNote.latest(chat: preset.chat, in: folder) else { throw WeChatNote.Failure.notFound }
                     try QuickForwardFolderDelivery.validateFolder(note.folder)
                     let reader = InboxReader(inbox: inbox)
-                    let engine = try WeChatAccessibility(chat: preset.chat, cancellation: token, progress: { [weak self] message in
-                        DispatchQueue.main.async { self?.status = message }
-                    }, makeRoom: { point in
-                        DispatchQueue.main.sync { MainActor.assumeIsolated { hud.stepAside(from: point) } }
-                    })
+                    var received: [ReadyBatch] = [], selfSender: String?
+                    func capture(_ range: WeChatForwardRange, voiceText: Bool, enough: ((URL) throws -> Bool)?) throws -> [ReadyBatch] {
+                        let engine = try WeChatAccessibility(chat: preset.chat, cancellation: token, progress: { [weak self] message in
+                            DispatchQueue.main.async { self?.status = message }
+                        }, makeRoom: { point in
+                            DispatchQueue.main.sync { MainActor.assumeIsolated { hud.stepAside(from: point) } }
+                        })
+                        let capture = try engine.capture(range: range, ready: inbox.ready, shelfExtension: extensionURL,
+                                                         identifySelf: selfSender == nil && note.needsSelfSender,
+                                                         voiceText: voiceText, enough: enough)
+                        selfSender = selfSender ?? capture.selfSender
+                        let batches = capture.directories.reversed().compactMap { reader.batch(at: $0) }
+                        guard batches.count == capture.directories.count else { throw WeChatAutomationError.invalidArchive }
+                        received += batches
+                        return batches
+                    }
                     var records: [WeChatTranscriptRecord] = []
-                    let capture = try engine.capture(range: preset.range, ready: inbox.ready, shelfExtension: extensionURL,
-                                                     identifySelf: note.needsSelfSender, enough: { directory in
+                    var batches = try capture(preset.range, voiceText: false) { directory in
                         guard let batch = reader.batch(at: directory) else { throw WeChatAutomationError.invalidArchive }
                         records = WeChatNote.records(of: [batch]) + records
                         if note.covered(in: records) != nil { return true }
@@ -340,14 +350,19 @@ final class WeChatQuickForward: ObservableObject {
                         // through the rest of the chat for it.
                         guard !note.isPassed(by: records) else { throw WeChatNote.Failure.endNotFound }
                         return false
-                    })
-                    let directories = capture.directories
-                    let batches = directories.reversed().compactMap { reader.batch(at: $0) }
-                    guard batches.count == directories.count else { throw WeChatAutomationError.invalidArchive }
+                    }
+                    // How far back the new messages go is only known now, and
+                    // converting voice messages the note already has would
+                    // take minutes for nothing. So these few are exported once
+                    // more, with enough of the old to find the end by again.
+                    if preset.voiceText, let known = note.covered(in: records),
+                       records.dropFirst(known).contains(where: { WeChatVoice.isVoice($0.text) }) {
+                        batches = try capture(.init(value: min(records.count, records.count - known + 40)), voiceText: true, enough: nil)
+                    }
                     try token.check()
                     let added = try note.update(with: batches, saveImages: preset.saveImages, saveVideos: preset.saveVideos,
-                                                selfSender: capture.selfSender, exportedAt: requestedAt, checkCancellation: token.check)
-                    return (note, added, batches)
+                                                selfSender: selfSender, exportedAt: requestedAt, checkCancellation: token.check)
+                    return (note, added, received)
                 })
             }
         }
@@ -428,7 +443,7 @@ final class WeChatQuickForward: ObservableObject {
                             DispatchQueue.main.sync { MainActor.assumeIsolated { hud.stepAside(from: point) } }
                         })
                         return try engine.capture(range: preset.range, ready: inbox.ready, shelfExtension: extensionURL,
-                                                  identifySelf: preset.htmlPreview, resuming: earlier, onBatch: { [weak self] record in
+                                                  identifySelf: preset.htmlPreview, voiceText: preset.voiceText, resuming: earlier, onBatch: { [weak self] record in
                             // Waited for, like `makeRoom`: the run's outcome
                             // must not reach the main thread ahead of it.
                             DispatchQueue.main.sync { MainActor.assumeIsolated { self?.exportedSoFar = record } }
@@ -453,6 +468,7 @@ final class WeChatQuickForward: ObservableObject {
             let merging = (preset.mergeArchives || preset.savesMarkdown) && originals.count > 1
             let removingMedia = !preset.saveImages || !preset.saveVideos
             let repackaging = merging || preset.htmlPreview || preset.savesMarkdown || removingMedia
+                || originals.contains { WeChatVoice.hasText(in: $0.directory) }
             let nameTemplate = preferences.archiveNameTemplate
             status = preset.savesMarkdown ? L10n.text("正在生成 Markdown…") : preset.htmlPreview ? L10n.text("正在生成 HTML 预览…")
                 : merging ? L10n.text("正在合并聊天记录…") : removingMedia ? L10n.text("正在整理聊天记录…") : L10n.text("正在整理文件名…")
@@ -534,6 +550,9 @@ final class WeChatQuickForward: ObservableObject {
             } else {
                 status = L10n.format("已向 %@ 粘贴 %d 个 ZIP · 约 %d 条消息", preset.targetName, urls.count, capture.messageCount)
                 if !savedOutcome { error = L10n.text("粘贴已完成，但部分记录状态未能保存。") }
+            }
+            if capture.voices > 0 {
+                status = (status.map { $0 + " · " } ?? "") + L10n.format("语音 %d 条，其中 %d 条有文字", capture.voices, capture.voicesWithText)
             }
         } catch is CancellationError {
             rememberInterruption()

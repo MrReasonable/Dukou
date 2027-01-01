@@ -136,10 +136,13 @@ public struct WeChatForwardPreset: Codable, Hashable, Identifiable, Sendable {
     /// WeChat's ZIP — so both start on.
     public var saveImages: Bool
     public var saveVideos: Bool
+    /// Has WeChat turn voice messages into text, and puts it in the export.
+    /// Off to start with: WeChat sends the recordings to its servers for it.
+    public var voiceText: Bool
     public var lastUsed: Date?
     public var id: String { chat }
 
-    public init(chat: String = "", range: WeChatForwardRange = .init(), targetBundleIdentifier: String = "", targetName: String = "", destinationFolder: URL? = nil, pastePath: Bool = false, mergeArchives: Bool = false, htmlPreview: Bool = false, markdown: Bool = false, saveImages: Bool = true, saveVideos: Bool = true, lastUsed: Date? = nil) {
+    public init(chat: String = "", range: WeChatForwardRange = .init(), targetBundleIdentifier: String = "", targetName: String = "", destinationFolder: URL? = nil, pastePath: Bool = false, mergeArchives: Bool = false, htmlPreview: Bool = false, markdown: Bool = false, saveImages: Bool = true, saveVideos: Bool = true, voiceText: Bool = false, lastUsed: Date? = nil) {
         self.chat = Self.normalizedChat(chat)
         self.range = range
         self.targetBundleIdentifier = destinationFolder == nil ? targetBundleIdentifier : ""
@@ -151,11 +154,12 @@ public struct WeChatForwardPreset: Codable, Hashable, Identifiable, Sendable {
         self.markdown = markdown
         self.saveImages = saveImages
         self.saveVideos = saveVideos
+        self.voiceText = voiceText
         self.lastUsed = lastUsed
     }
 
     private enum CodingKeys: String, CodingKey {
-        case chat, range, targetBundleIdentifier, targetName, destinationFolder, pastePath, mergeArchives, htmlPreview, markdown, saveImages, saveVideos, lastUsed
+        case chat, range, targetBundleIdentifier, targetName, destinationFolder, pastePath, mergeArchives, htmlPreview, markdown, saveImages, saveVideos, voiceText, lastUsed
     }
 
     public init(from decoder: Decoder) throws {
@@ -172,6 +176,7 @@ public struct WeChatForwardPreset: Codable, Hashable, Identifiable, Sendable {
             markdown: try values.decodeIfPresent(Bool.self, forKey: .markdown) ?? false,
             saveImages: try values.decodeIfPresent(Bool.self, forKey: .saveImages) ?? true,
             saveVideos: try values.decodeIfPresent(Bool.self, forKey: .saveVideos) ?? true,
+            voiceText: try values.decodeIfPresent(Bool.self, forKey: .voiceText) ?? false,
             lastUsed: try values.decodeIfPresent(Date.self, forKey: .lastUsed)
         )
     }

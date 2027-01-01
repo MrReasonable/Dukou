@@ -333,14 +333,14 @@ public struct WeChatNote: Sendable, Equatable {
                        selfSender: String? = nil, exportedAt: Date = Date(),
                        timeZone: TimeZone = .current, checkCancellation: () throws -> Void = {}) throws -> Int {
         let manager = FileManager.default
-        var natives: [(data: Data, transcript: WeChatNativeArchive.Transcript, records: [WeChatTranscriptRecord])] = []
+        var natives: [(directory: URL, data: Data, transcript: WeChatNativeArchive.Transcript, records: [WeChatTranscriptRecord])] = []
         for batch in batches {
             try checkCancellation()
             let (_, data) = try WeChatExportArchive.source(batch)
             guard let native = try WeChatNativeArchive.transcript(data, checkCancellation: checkCancellation), let records = native.records else {
                 throw Failure.endNotFound
             }
-            natives.append((data, native, records))
+            natives.append((batch.directory, data, native, records))
         }
         guard var old = covered(in: natives.flatMap(\.records)) else { throw Failure.endNotFound }
         let added = natives.reduce(0) { $0 + $1.records.count } - old
@@ -363,8 +363,8 @@ public struct WeChatNote: Sendable, Equatable {
                                                             in: target, checkCancellation: checkCancellation)
             }
             let all = native.transcript.records ?? []
-            let records = Array(all.dropFirst(old))
-            var body = WeChatTranscriptRecord.normalized(native.transcript.body)
+            var body = WeChatTranscriptRecord.normalized(WeChatVoice.insert(WeChatVoice.load(from: native.directory), into: native.transcript.body) ?? native.transcript.body)
+            let records = Array(try WeChatTranscriptRecord.parse(body).dropFirst(old))
             if old > 0 {
                 body = (body as NSString).substring(from: try WeChatTranscriptRecord.heads(in: body)[old].range.location)
                 // Only remove attachments referenced exclusively by the covered

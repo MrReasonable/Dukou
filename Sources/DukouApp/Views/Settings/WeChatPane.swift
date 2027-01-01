@@ -121,6 +121,8 @@ struct WeChatPane: View {
                                 .accessibilityIdentifier("wechat.images")
                             Toggle(L10n.text("视频"), isOn: $forward.draft.saveVideos)
                                 .accessibilityIdentifier("wechat.videos")
+                            Toggle(L10n.text("语音转文字"), isOn: $forward.draft.voiceText)
+                                .accessibilityIdentifier("wechat.voiceText")
                             Toggle(L10n.text("HTML 预览"), isOn: $forward.draft.htmlPreview)
                                 .help(L10n.text("解压后打开 index.html，按时间线查看聊天记录。"))
                                 .accessibilityIdentifier("wechat.htmlPreview")
@@ -133,6 +135,11 @@ struct WeChatPane: View {
                             }
                         }
                         .toggleStyle(SettingsChipToggleStyle())
+                        if forward.draft.voiceText {
+                            Text(L10n.text("转换由微信完成，录音会发送到微信的服务器。每条约需 2 秒，已转换过的会跳过。"))
+                                .font(Typo.paneCaption).foregroundStyle(Theme.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         if forward.draft.recommendsMergingArchives {
                             Label(L10n.text("消息较多，建议合并以减少附件数量。"), systemImage: "lightbulb")
                                 .font(Typo.paneCaption).foregroundStyle(Theme.warning)

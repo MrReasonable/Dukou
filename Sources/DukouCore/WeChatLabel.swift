@@ -8,7 +8,7 @@ import Foundation
 /// menu came up, 「Select…」 in it, and the run ended with 「微信都没有弹出“多选”」.
 public enum WeChatLabel: Sendable {
     case selectMessages, cancelSelection, combineAndForward, selectToHere, selectionLimit
-    case otherApps, chooseApp, confirm
+    case otherApps, chooseApp, confirm, audioToText
 
     public var texts: [String] {
         switch self {
@@ -21,6 +21,9 @@ public enum WeChatLabel: Sendable {
         // 转发到其他应用 up to 4.1.13, 其他应用 from 4.1.15.
         case .otherApps: ["其他应用", "转发到其他应用", "其他應用程式", "轉發到其他應用程式", "Another app", "Other apps"]
         case .chooseApp: ["选择电脑中的应用", "選擇電腦中的應用程式", "Select an App on Your Computer"]
+        // English seen on 4.2.2. The Chinese ones are the wordings WeChat has
+        // used elsewhere; a wrong one only means no text is made.
+        case .audioToText: ["语音转文字", "转文字", "转换为文字", "語音轉文字", "轉文字", "轉換為文字", "Audio to Text"]
         case .confirm: ["确定", "確定", "OK", "Confirm"]
         }
     }

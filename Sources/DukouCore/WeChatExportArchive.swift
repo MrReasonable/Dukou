@@ -28,7 +28,7 @@ public enum WeChatExportArchive {
                               saveImages: saveImages, saveVideos: saveVideos, selfSender: selfSender, exportedAt: exportedAt,
                               nameTemplate: nameTemplate, checkCancellation: checkCancellation)]
         }
-        let repackaging = htmlPreview || !saveImages || !saveVideos
+        let repackaging = htmlPreview || !saveImages || !saveVideos || batches.contains { WeChatVoice.hasText(in: $0.directory) }
         var prepared: [URL] = []
         do {
             for (index, batch) in batches.enumerated() {
@@ -123,7 +123,12 @@ public enum WeChatExportArchive {
         for (index, batch) in batches.enumerated() {
             try checkCancellation()
             let (_, data) = try source(batch)
-            let transcript = try WeChatNativeArchive.transcript(data, checkCancellation: checkCancellation)
+            var transcript = try WeChatNativeArchive.transcript(data, checkCancellation: checkCancellation)
+            // Only what is combined here. The batch's own TXT stays as WeChat
+            // wrote it.
+            if let original = transcript, let body = WeChatVoice.insert(WeChatVoice.load(from: batch.directory), into: original.body) {
+                transcript = .init(path: original.path, body: body, records: try? WeChatTranscriptRecord.parse(body))
+            }
             let batchCount = transcript?.records?.count ?? fallbackCounts[index]
             let sum = count.addingReportingOverflow(batchCount)
             guard batchCount >= 0, !sum.overflow else { throw Failure.mergeFailed }

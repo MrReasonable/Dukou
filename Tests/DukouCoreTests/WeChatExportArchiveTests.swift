@@ -38,6 +38,26 @@ final class WeChatExportArchiveTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: temporary.inbox.staging.path), [])
     }
 
+    func testVoiceTextReachesEveryFormatAndLeavesTheNativeRecordAlone() throws {
+        let body = "·甲\n2026年9月8日 09:10\n[Audio] 9\"\n\n·乙\n2026年9月8日 09:11\nhi\n"
+        let source = try batch([("聊天记录.txt", Data(body.utf8))])
+        func prepared(html: Bool) throws -> URL {
+            try XCTUnwrap(try WeChatExportArchive.prepare([source], chat: "测试", fallbackCounts: [2], mergeArchives: false,
+                                                          htmlPreview: html, markdown: html, in: temporary.inbox).first)
+        }
+        try WeChatVoice.save([.init(seconds: 9, text: "see you")], in: source.directory)
+        XCTAssertNotEqual(try prepared(html: false), source.directory, "a native ZIP alone would go out without the text")
+        let folder = try unzip(try XCTUnwrap(InboxReader(inbox: temporary.inbox).batch(at: try prepared(html: true))).items[0].url)
+        for name in ["聊天记录.txt", "聊天记录.md", "index.html"] {
+            XCTAssertTrue(try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8).contains("see you"), name)
+        }
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("batches/0001/聊天记录.txt"), encoding: .utf8), body)
+        // Another message's words: nothing is put in, and nothing fails.
+        try WeChatVoice.save([.init(seconds: 8, text: "see you")], in: source.directory)
+        let other = try unzip(try XCTUnwrap(InboxReader(inbox: temporary.inbox).batch(at: try prepared(html: false))).items[0].url)
+        XCTAssertFalse(try String(contentsOf: other.appendingPathComponent("聊天记录.txt"), encoding: .utf8).contains("see you"))
+    }
+
     func testRenamingUsesActualCountAndDatesWithoutChangingZIPBytes() throws {
         let text = "·甲\n2026年9月8日 11:25\n正文\n"
         let original = try batch([("聊天记录.txt", Data(text.utf8))])
@@ -478,6 +498,15 @@ final class WeChatExportArchiveTests: XCTestCase {
         XCTAssertFalse(note.isPassed(by: try records(45..<60)))
         XCTAssertFalse(note.isPassed(by: try records(10..<60)), "the oldest message it is known by may be there itself")
         XCTAssertTrue(note.isPassed(by: try records(5..<9) + records(45..<60)))
+    }
+
+    func testVoiceTextComesAlongWithAnUpdate() throws {
+        let note = try saved([export(0..<30)])
+        let voice = "\n·甲\n2026-9-20 09:00\n[Audio] 9\"\n"
+        let newer = try batch([("Chat History.txt", Data(((5..<30).map { entry($0) }.joined(separator: "\n") + voice).utf8))])
+        try WeChatVoice.save([.init(seconds: 9, text: "see you")], in: newer.directory)
+        XCTAssertEqual(try note.update(with: [newer]), 1)
+        for name in ["聊天记录.md", "聊天记录.txt", "index.html"] { XCTAssertTrue(try text(note, name).contains("see you"), name) }
     }
 
     func testOnlyThisChatsNoteIsFound() throws {
