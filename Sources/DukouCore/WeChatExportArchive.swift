@@ -28,11 +28,22 @@ public enum WeChatExportArchive {
                               saveImages: saveImages, saveVideos: saveVideos, selfSender: selfSender, exportedAt: exportedAt,
                               nameTemplate: nameTemplate, checkCancellation: checkCancellation)]
         }
-        let repackaging = htmlPreview || !saveImages || !saveVideos || batches.contains { WeChatVoice.hasText(in: $0.directory) }
+        let repackaging = htmlPreview || !saveImages || !saveVideos
         var prepared: [URL] = []
         do {
             for (index, batch) in batches.enumerated() {
                 let part = batches.count > 1 ? index + 1 : nil
+                // Words alone are no reason to hold an export back: one that
+                // cannot be rewritten goes out as WeChat made it.
+                if !repackaging, WeChatVoice.hasText(in: batch.directory) {
+                    do {
+                        prepared.append(try merge([batch], chat: chat, fallbackCounts: [fallbackCounts[index]], in: inbox, htmlPreview: false,
+                                                  selfSender: selfSender, part: part, exportedAt: exportedAt,
+                                                  nameTemplate: nameTemplate, checkCancellation: checkCancellation))
+                        continue
+                    } catch is CancellationError { throw CancellationError() }
+                    catch {}
+                }
                 if repackaging {
                     prepared.append(try merge([batch], chat: chat, fallbackCounts: [fallbackCounts[index]], in: inbox,
                                               htmlPreview: htmlPreview, saveImages: saveImages, saveVideos: saveVideos,
@@ -48,7 +59,8 @@ public enum WeChatExportArchive {
         } catch {
             // These replacements have no delivery side effects yet. Keep only
             // native receipts on failure, including cancellation between parts.
-            if repackaging { for directory in prepared { try? FileManager.default.removeItem(at: directory) } }
+            let natives = Set(batches.map(\.directory.lastPathComponent))
+            for directory in prepared where !natives.contains(directory.lastPathComponent) { try? FileManager.default.removeItem(at: directory) }
             throw error
         }
     }

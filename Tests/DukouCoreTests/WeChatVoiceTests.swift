@@ -9,6 +9,21 @@ final class WeChatVoiceTests: XCTestCase {
         XCTAssertEqual(WeChatVoice.read("Ann Lee Audio60\"secHello"), WeChatVoice(seconds: 60, text: "Hello"), "multi-select puts the sender first")
     }
 
+    /// Words from 4.2.2's own string tables, put together as the English label
+    /// is. Not seen in a live Chinese WeChat.
+    func testReadsVoiceMessagesInChinese() throws {
+        for (word, marker, menu) in [("语音", "[语音]", "语音转文字"), ("語音", "[語音]", "語音轉文字")] {
+            let voice = WeChatVoice(seconds: 9, text: "五点见")
+            XCTAssertEqual(WeChatVoice.read("\(word)9\"秒"), WeChatVoice(seconds: 9, text: ""))
+            XCTAssertEqual(WeChatVoice.read("\(word)9\"秒五点见"), voice)
+            XCTAssertEqual(WeChatVoice.read("小安 \(word)9\"秒五点见"), voice)
+            XCTAssertTrue(WeChatVoice.isVoice("\(marker) 9\""))
+            let body = "·小安\n2026年9月8日 09:10\n\(marker) 9\"\n"
+            XCTAssertEqual(WeChatVoice.insert([voice], into: body), body.replacingOccurrences(of: "9\"", with: "9\" 五点见"))
+            XCTAssertTrue(WeChatLabel.audioToText.matches(menu))
+        }
+    }
+
     func testOtherMessagesAreNotVoice() {
         for label in ["Audio", "Audio is broken again", "Photo", "", "9\"", "Ann 9\" pizza"] { XCTAssertNil(WeChatVoice.read(label), label) }
     }

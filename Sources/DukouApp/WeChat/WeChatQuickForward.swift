@@ -313,11 +313,16 @@ final class WeChatQuickForward: ObservableObject {
         }
     }
 
+    private func addToStatus(_ voices: (voices: Int, withText: Int)) {
+        guard voices.voices > 0 else { return }
+        status = (status.map { $0 + " · " } ?? "") + L10n.format("语音 %d 条，其中 %d 条有文字", voices.voices, voices.withText)
+    }
+
     /// Exports back to where the chat's note ends and adds what is new to it.
     private func updateNote(_ preset: WeChatForwardPreset, inbox: Inbox, requestedAt: Date, extensionURL: URL, token: WeChatCancellation) async throws {
         guard let folder = preset.destinationFolder else { throw WeChatNote.Failure.notFound }
         let hud = self.hud
-        let (note, added, received): (WeChatNote, Int, [ReadyBatch]) = try await withCheckedThrowingContinuation { continuation in
+        let (note, added, received, voices): (WeChatNote, Int, [ReadyBatch], (voices: Int, withText: Int)) = try await withCheckedThrowingContinuation { continuation in
             Self.worker.async { [weak self] in
                 continuation.resume(with: Result {
                     let scoped = folder.startAccessingSecurityScopedResource()
@@ -357,12 +362,18 @@ final class WeChatQuickForward: ObservableObject {
                     // more, with enough of the old to find the end by again.
                     if preset.voiceText, let known = note.covered(in: records),
                        records.dropFirst(known).contains(where: { WeChatVoice.isVoice($0.text) }) {
-                        batches = try capture(.init(value: min(records.count, records.count - known + 40)), voiceText: true, enough: nil)
+                        // The first export already has every message. Whatever
+                        // becomes of this one, the note is not left without them.
+                        do {
+                            let again = try capture(.init(value: min(records.count, records.count - known + WeChatNote.overlap)), voiceText: true, enough: nil)
+                            if note.covered(in: WeChatNote.records(of: again)) != nil { batches = again }
+                        } catch is CancellationError { throw CancellationError() }
+                        catch {}
                     }
                     try token.check()
                     let added = try note.update(with: batches, saveImages: preset.saveImages, saveVideos: preset.saveVideos,
                                                 selfSender: selfSender, exportedAt: requestedAt, checkCancellation: token.check)
-                    return (note, added, received)
+                    return (note, added, received, preset.voiceText ? WeChatVoice.tally(batches, last: added) : (0, 0))
                 })
             }
         }
@@ -382,6 +393,7 @@ final class WeChatQuickForward: ObservableObject {
         status = added == 0
             ? L10n.format("%@ 已是最新，没有新消息", note.file.lastPathComponent)
             : L10n.format("已把 %d 条新消息加入 %@", added, note.file.lastPathComponent)
+        addToStatus(voices)
         if added > 0 { NSWorkspace.shared.activateFileViewerSelecting([note.file]) }
     }
 
@@ -465,6 +477,7 @@ final class WeChatQuickForward: ObservableObject {
             let counts = Array(capture.batchMessageCounts.reversed())
             guard !originals.isEmpty, originals.count == capture.directories.count, originals.count == counts.count,
                   originals.allSatisfy({ $0.items.count == 1 }) else { throw WeChatAutomationError.invalidArchive }
+            let voices = preset.voiceText ? await Task.detached { WeChatVoice.tally(originals) }.value : (voices: 0, withText: 0)
             let merging = (preset.mergeArchives || preset.savesMarkdown) && originals.count > 1
             let removingMedia = !preset.saveImages || !preset.saveVideos
             let repackaging = merging || preset.htmlPreview || preset.savesMarkdown || removingMedia
@@ -487,7 +500,8 @@ final class WeChatQuickForward: ObservableObject {
             // Once the prepared ZIPs exist, show their receipts on cancellation.
             // The native inputs remain recoverable in history with their bytes.
             if repackaging {
-                for original in originals { try reader.markConsumed(itemIDs: Set(original.items.map(\.id)), in: original.id) }
+                // One that could not be rewritten goes out itself.
+                for original in originals where !batches.contains(where: { $0.id == original.id }) { try reader.markConsumed(itemIDs: Set(original.items.map(\.id)), in: original.id) }
             }
             try token.check()
             let urls = batches.flatMap { $0.items.map(\.url) }
@@ -509,7 +523,7 @@ final class WeChatQuickForward: ObservableObject {
                 // Read from WeChat's own receipts: a merged ZIP's combined TXT
                 // no longer parses into dated records. Left as they were, the
                 // receipts have just been renamed, and `batches` has the names.
-                let natives = (repackaging ? originals : batches).flatMap { $0.items.map(\.url) }
+                let natives = originals.map { original in batches.first { $0.id == original.id } ?? original }.flatMap { $0.items.map(\.url) }
                 let span = await Task.detached { WeChatNativeArchive.span(of: natives) }.value
                 let prompt = preferences.promptAttachment(for: .wechat, chat: preset.chat, span: span)
                 let plan = PastePlan.make(urls: urls, pathOnly: preset.pastePath, prompt: prompt?.text)
@@ -551,9 +565,7 @@ final class WeChatQuickForward: ObservableObject {
                 status = L10n.format("已向 %@ 粘贴 %d 个 ZIP · 约 %d 条消息", preset.targetName, urls.count, capture.messageCount)
                 if !savedOutcome { error = L10n.text("粘贴已完成，但部分记录状态未能保存。") }
             }
-            if capture.voices > 0 {
-                status = (status.map { $0 + " · " } ?? "") + L10n.format("语音 %d 条，其中 %d 条有文字", capture.voices, capture.voicesWithText)
-            }
+            addToStatus(voices)
         } catch is CancellationError {
             rememberInterruption()
             status = L10n.text("已取消，已收到的文件保留在暂存架。")

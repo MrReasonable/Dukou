@@ -121,10 +121,7 @@ struct WeChatCapture: Sendable {
     let readSeconds: Double
     let captureSeconds: Double
     let selfSender: String?
-    /// Voice messages exported by this run, and how many came with text.
     /// Both zero when the text was not asked for.
-    let voices: Int
-    let voicesWithText: Int
 }
 
 final class WeChatAccessibility {
@@ -208,6 +205,8 @@ final class WeChatAccessibility {
     private var batchVoices: [WeChatVoice]?
     /// Which side of its row the last voice message was on, tried first next.
     private var voiceOnLeft = true
+    /// The most pieces a voice message's text came in, for diagnostics only.
+    private var voiceChanges = 0
     private var keyboardPins: [String: Int] = [:]
     /// What the prefetch pass cost and what it loaded, for diagnostics only.
     private var prefetchSeconds = 0.0
@@ -511,7 +510,10 @@ final class WeChatAccessibility {
         steps.append(["kind": "list-covered", "phase": phase, "cover": lastKey, "cleared": cleared, "seconds": clock() - started])
     }
 
-    private func click(_ point: CGPoint, right: Bool = false, modifiers: CGEventFlags = []) throws {
+    /// `stillThere` is asked last of all, after anything that had to be waited
+    /// for; on no, nothing is clicked and the answer is false.
+    @discardableResult
+    private func click(_ point: CGPoint, right: Bool = false, modifiers: CGEventFlags = [], stillThere: () -> Bool = { true }) throws -> Bool {
         try frontmost()
         try makeReachable(point)
         try frontmost()
@@ -522,6 +524,7 @@ final class WeChatAccessibility {
         down.setIntegerValueField(.mouseEventClickState, value: 1)
         up.setIntegerValueField(.mouseEventClickState, value: 1)
         down.flags = modifiers; up.flags = modifiers
+        guard stillThere() else { return false }
         clickCount += 1
         lastHover = nil
         if !cleaningUp { lastClick = (point, clock()) }
@@ -531,6 +534,7 @@ final class WeChatAccessibility {
         Thread.sleep(forTimeInterval: 0.025)
         up.post(tap: .cghidEventTap)
         try pause()
+        return true
     }
     private func press(_ node: WCNode) throws {
         try frontmost()
@@ -1474,8 +1478,16 @@ final class WeChatAccessibility {
         if snapshots.count > 8 { snapshots.removeFirst() }
     }
 
-    private func textHash(_ row: WCNode) -> String {
-        SHA256.hash(data: Data((row.strings.first ?? "").utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    /// What a later run knows a message by. A voice message may have its text,
+    /// and the height that takes, by then and not now: both are left out.
+    private func mark(_ row: WCNode) -> WeChatMessageMark {
+        guard let voice = row.strings.first.flatMap(WeChatVoice.label(of:)) else { return .init(hash: textHash(row), height: row.rect.height) }
+        return .init(hash: textHash(voice), height: 0)
+    }
+
+    private func textHash(_ row: WCNode) -> String { textHash(row.strings.first ?? "") }
+    private func textHash(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
     private func rangeControl() throws -> WCNode? {
@@ -2079,20 +2091,9 @@ final class WeChatAccessibility {
         return (page, tracked, batch)
     }
 
-    /// Picks up an interrupted run where it stopped.
-    ///
-    /// Walks the keyboard row up from the newest message, counting messages as
-    /// `keyboardRange` does, until it sits on the last one that run exported.
-    /// Outside multi-select, measured on 4.2.0, Up steps through every row of
-    /// the list in order, with a stop on the sender's avatar besides. Messages
-    /// that arrived in between are counted on the way, by finding the rows
-    /// that were newest when that run began. Ends as a batch that had just
-    /// exported up to that row would: its endpoint ordinal 0, the next start
-    /// one above it.
-    private func walkToBoundary(_ earlier: WeChatForwardInterruption, from latest: Page) throws -> SelectionStart {
-        phase = "resume-walk"
-        let started = clock()
-        guard try focusList(latest), let list = settledList else { throw WeChatAutomationError.selection }
+    /// Takes focus to the newest row with End, and gives that row. Nil when
+    /// focus never got to one.
+    private func focusLastRow(of list: AXUIElement, keys: inout Int) throws -> (node: WCNode, reading: WeChatFocusReading)? {
         try navigationKey(119, anywhereInList: true) // End
         // The final row can be a time or a notice; counting starts at the
         // first message above it.
@@ -2102,23 +2103,6 @@ final class WeChatAccessibility {
             try pause(0.01)
         }
         guard var current = focusedNode() else { throw WeChatAutomationError.focusChanged }
-        var keys = 0
-        var search = WeChatResumeSearch(window: earlier.newest)
-        var ordinal = -1
-        func count(_ node: WCNode) {
-            guard node.id == "chat_bubble_item_view" else { return }
-            ordinal += 1
-            search.add(WeChatMessageMark(hash: textHash(node), height: node.rect.height))
-        }
-        func report(_ outcome: String, arrivals: Int? = nil, extra: [String: Any] = [:]) {
-            var entry: [String: Any] = [
-                "kind": "resume-walk", "outcome": outcome, "exported": earlier.exported, "arrivals": arrivals ?? -1,
-                "messages": ordinal + 1, "keys": keys, "candidates": search.candidates.count,
-                "window": earlier.newest.count, "seconds": clock() - started,
-            ]
-            for (k, v) in extra { entry[k] = v }
-            steps.append(entry)
-        }
         // If `End` left focus on the list itself or on an in-row sub-element
         // (sender avatar, link, button, etc. — none of which appear in
         // `list.AXChildren`), step Up until landing on the first real list
@@ -2152,13 +2136,7 @@ final class WeChatAccessibility {
                     try pause(0.002)
                 }
                 guard let landed else {
-                    let seen = focusedNode()
-                    report("start-stalled", extra: [
-                        "seenRole": seen?.role ?? "",
-                        "seenID": seen?.id ?? "",
-                        "withinList": seen.map { isInList($0.element, list: list) } ?? false,
-                    ])
-                    throw WeChatAutomationError.historyIncomplete
+                    return nil
                 }
                 guard isInList(landed.node.element, list: list) else { throw WeChatAutomationError.focusChanged }
                 lastStart = landed.node.element
@@ -2167,16 +2145,53 @@ final class WeChatAccessibility {
                     startReading = landed.reading
                 }
             }
-            guard startReading.index != nil else {
-                let seen = focusedNode()
-                report("start-stalled", extra: [
-                    "seenRole": seen?.role ?? "",
-                    "seenID": seen?.id ?? "",
-                    "withinList": seen.map { isInList($0.element, list: list) } ?? false,
-                ])
-                throw WeChatAutomationError.historyIncomplete
-            }
+            guard startReading.index != nil else { return nil }
         }
+        return (current, startReading)
+    }
+
+    /// Picks up an interrupted run where it stopped.
+    ///
+    /// Walks the keyboard row up from the newest message, counting messages as
+    /// `keyboardRange` does, until it sits on the last one that run exported.
+    /// Outside multi-select, measured on 4.2.0, Up steps through every row of
+    /// the list in order, with a stop on the sender's avatar besides. Messages
+    /// that arrived in between are counted on the way, by finding the rows
+    /// that were newest when that run began. Ends as a batch that had just
+    /// exported up to that row would: its endpoint ordinal 0, the next start
+    /// one above it.
+    private func walkToBoundary(_ earlier: WeChatForwardInterruption, from latest: Page) throws -> SelectionStart {
+        phase = "resume-walk"
+        let started = clock()
+        guard try focusList(latest), let list = settledList else { throw WeChatAutomationError.selection }
+        var keys = 0
+        var search = WeChatResumeSearch(window: earlier.newest)
+        var ordinal = -1
+        func count(_ node: WCNode) {
+            guard node.id == "chat_bubble_item_view" else { return }
+            ordinal += 1
+            search.add(mark(node))
+        }
+        func report(_ outcome: String, arrivals: Int? = nil, extra: [String: Any] = [:]) {
+            var entry: [String: Any] = [
+                "kind": "resume-walk", "outcome": outcome, "exported": earlier.exported, "arrivals": arrivals ?? -1,
+                "messages": ordinal + 1, "keys": keys, "candidates": search.candidates.count,
+                "window": earlier.newest.count, "seconds": clock() - started,
+            ]
+            for (k, v) in extra { entry[k] = v }
+            steps.append(entry)
+        }
+        guard let first = try focusLastRow(of: list, keys: &keys) else {
+            let seen = focusedNode()
+            report("start-stalled", extra: [
+                "seenRole": seen?.role ?? "",
+                "seenID": seen?.id ?? "",
+                "withinList": seen.map { isInList($0.element, list: list) } ?? false,
+            ])
+            throw WeChatAutomationError.historyIncomplete
+        }
+        var current = first.node
+        let startReading = first.reading
         // Outside multi-select, Up may stop on interactive sub-elements inside
         // a message row (sender avatar, links, quotes, fold/action buttons)
         // that are not in `list.AXChildren`. Pass those by while holding every
@@ -2295,18 +2310,14 @@ final class WeChatAccessibility {
         phase = "voice-text"
         let started = clock()
         guard try focusList(latest), let list = settledList else { throw WeChatAutomationError.selection }
-        try navigationKey(119, anywhereInList: true) // End
-        let settled = clock() + 1
-        while clock() < settled {
-            if let last = (wcAttribute(list, "AXChildren") as? [AXUIElement])?.last, let focused = focusedNode(), CFEqual(last, focused.element) { break }
-            try pause(0.01)
-        }
-        guard var current = focusedNode() else { throw WeChatAutomationError.focusChanged }
+        var keys = 0
+        guard let start = try focusLastRow(of: list, keys: &keys) else { throw WeChatAutomationError.historyIncomplete }
+        var current = start.node
         // Up also stops on what a row holds: an avatar, a link, a quote.
-        var walk = WeChatFocusWalk(from: focusReading(current)), lastFocused = current.element, inRow = 0
+        var walk = WeChatFocusWalk(from: start.reading), lastFocused = current.element, inRow = 0
         var messages = 0, found = 0, converted = 0, failedInARow = 0, outcome = "done"
         defer {
-            steps.append(["kind": "voice-text", "messages": messages, "found": found, "converted": converted, "outcome": outcome, "seconds": clock() - started])
+            steps.append(["kind": "voice-text", "messages": messages, "found": found, "converted": converted, "pieces": voiceChanges, "outcome": outcome, "seconds": clock() - started])
         }
         while true {
             if inRow == 0, current.id == "chat_bubble_item_view" {
@@ -2389,21 +2400,32 @@ final class WeChatAccessibility {
             }
             voiceOnLeft = left
             // A click, not AXPress: the item takes the press without a word.
-            try click(CGPoint(x: item.midX, y: item.midY))
-            let deadline = clock() + 20
+            // The menu has to be open still, with this item in this place, or
+            // the click would go to another item or to the message beneath.
+            guard try click(CGPoint(x: item.midX, y: item.midY), stillThere: { findMenuItem(.audioToText) == item }) else {
+                steps.append(["kind": "voice-menu-gone"])
+                if !openMenuItems(in: try scan(), near: point).isEmpty { try dismissMenu(near: point) }
+                continue
+            }
+            let asked = clock(), deadline = asked + 20
+            // The text may come in pieces: it is there once it stops changing.
+            var text = "", since = asked, changes = 0
             repeat {
                 try frontmost()
-                if let voice = WCNode.row(row.element).strings.first.flatMap(WeChatVoice.read), !voice.text.isEmpty { return true }
+                let now = WCNode.row(row.element).strings.first.flatMap(WeChatVoice.read)?.text ?? ""
+                if now != text { text = now; since = clock(); changes += 1 }
+                if !text.isEmpty, clock() - since >= 0.5 { break }
                 try pause(0.02)
             } while clock() < deadline
-            return false
+            voiceChanges = max(voiceChanges, changes)
+            return !text.isEmpty
         }
         return false
     }
 
-    /// Where a menu item is once it has stopped moving. Goes past the lists,
-    /// which are most of what `scan` walks: there may be thousands to ask.
-    private func menuItem(_ label: WeChatLabel, timeout: Double) throws -> CGRect? {
+    /// Where a menu item is, right now. Goes past the lists, which are most of
+    /// what `scan` walks: there may be thousands to ask.
+    private func findMenuItem(_ label: WeChatLabel) -> CGRect? {
         func find(_ element: AXUIElement, _ depth: Int) -> CGRect? {
             let role = wcAttribute(element, "AXRole") as? String
             if role == "AXMenuItem" {
@@ -2417,11 +2439,16 @@ final class WeChatAccessibility {
             }
             return nil
         }
+        return find(root, 0)
+    }
+
+    /// Where a menu item is once it has stopped moving.
+    private func menuItem(_ label: WeChatLabel, timeout: Double) throws -> CGRect? {
         let deadline = clock() + timeout
         var previous: CGRect?
         repeat {
             try frontmost()
-            let rect = find(root, 0)
+            let rect = findMenuItem(label)
             if let rect, rect == previous { return rect }
             previous = rect
             try pause(0.02)
@@ -3185,7 +3212,7 @@ final class WeChatAccessibility {
             guard earlier.chat == chat, earlier.canResume(range), earlier.batches.count == earlier.counts.count else { throw WeChatAutomationError.resumeLost }
         }
         let started = clock()
-        var count = 0, selectedCount = 0, outcome = "failed", voices = 0, voicesWithText = 0
+        var count = 0, selectedCount = 0, outcome = "failed"
         defer {
             // Freeze failureContext before cleanup() clicks Cancel in WeChat.
             if outcome != "exported" { captureFailureContext() }
@@ -3224,10 +3251,19 @@ final class WeChatAccessibility {
         }
         if voiceText {
             // Before anything is counted or marked: a message grows by its text.
-            let converted = try convertVoices(limit: range.unit == .messages ? range.value : .max,
-                                              from: try latestPage ?? returnToLatest(from: try stablePage()))
+            let from = try latestPage ?? returnToLatest(from: try stablePage())
+            var changed = true
+            do { changed = try convertVoices(limit: range.unit == .messages ? range.value : .max, from: from) > 0 }
+            catch is CancellationError { throw CancellationError() }
+            catch WeChatAutomationError.focusChanged { throw WeChatAutomationError.focusChanged }
+            catch {
+                // The messages export without it. If something is in the way
+                // of that too, the export is the one to say so.
+                steps.append(["kind": "voice-text-failed", "error": error is WeChatAutomationError ? "\(error)" : "\(type(of: error))"])
+                if let lastClick, !openMenuItems(in: try scan(), near: lastClick.point).isEmpty { try dismissMenu(near: lastClick.point) }
+            }
             // The oldest message is known by what it reads, and may be one.
-            if oldest != nil, converted > 0 { oldest = try findHistoryStart() }
+            if oldest != nil, changed { oldest = try findHistoryStart() }
             let back = try returnToLatest(from: try stablePage(timeout: 5), requireEnd: oldest != nil)
             if latestPage != nil { latestPage = back }
         }
@@ -3238,7 +3274,7 @@ final class WeChatAccessibility {
         // What a later run would look for to carry this one on: the rows on
         // screen at the newest message, before anything else moves.
         let newest = earlier?.newest ?? latestPage.map { page in
-            page.rows.reversed().map { WeChatMessageMark(hash: textHash($0), height: $0.rect.height) }
+            page.rows.reversed().map(mark)
         } ?? []
         var start = SelectionStart.latest
         var startRechecked = true
@@ -3258,8 +3294,6 @@ final class WeChatAccessibility {
             let directory = try nativeExport(ready: ready, shelfExtension: shelfExtension)
             if voiceText, let batchVoices {
                 try WeChatVoice.save(batchVoices.reversed(), in: directory)
-                voices += batchVoices.count
-                voicesWithText += batchVoices.filter { !$0.text.isEmpty }.count
             }
             start = .resume(selection.checkpoint, ordinal: selected.count)
             phase = "archive"
@@ -3303,7 +3337,6 @@ final class WeChatAccessibility {
             }
         }
         phase = "complete"; outcome = "exported"
-        return WeChatCapture(directories: directories, batchMessageCounts: batchMessageCounts, selectedCount: selectedCount, messageCount: count, startRechecked: startRechecked, readSeconds: 0, captureSeconds: clock() - started,
-                             selfSender: selfSender, voices: voices, voicesWithText: voicesWithText)
+        return WeChatCapture(directories: directories, batchMessageCounts: batchMessageCounts, selectedCount: selectedCount, messageCount: count, startRechecked: startRechecked, readSeconds: 0, captureSeconds: clock() - started, selfSender: selfSender)
     }
 }

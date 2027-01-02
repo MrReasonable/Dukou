@@ -36,7 +36,10 @@ public enum WeChatRowText {
     /// end of a line. Mostly the last line; but a reply has the message it
     /// quotes on a line of its own, and there the translation comes before it.
     private static func hasGrown(_ before: Substring, to now: Substring) -> Bool {
-        guard !before.isEmpty, now.utf8.count > before.utf8.count + 1, now.first == before.first else { return false }
+        guard !before.isEmpty, now.utf8.count > before.utf8.count, now.first == before.first else { return false }
+        // The text of a voice message is added with nothing between.
+        if now.hasPrefix(before), WeChatVoice.label(of: String(before)) == String(before) { return true }
+        guard now.utf8.count > before.utf8.count + 1 else { return false }
         return (before.indices.filter { before[$0].isNewline } + [before.endIndex]).contains { cut in
             cut > before.startIndex && now.hasPrefix(before[..<cut] + " ") && now.hasSuffix(before[cut...])
         }

@@ -19,6 +19,9 @@ public struct WeChatNote: Sendable, Equatable {
     }
 
     private static let anchorLength = 20
+    /// How many messages a note already has an export of its new ones takes
+    /// along, for its end to be found though some were deleted or arrived since.
+    public static let overlap = 60
     private static let minimumAnchorLength = 5
     /// Maximum consecutive recalled items skipped after an anchor match.
     private static let maximumRecalledSkip = 4
